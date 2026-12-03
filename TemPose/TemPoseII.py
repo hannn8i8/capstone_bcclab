@@ -117,7 +117,62 @@ class TemPoseII_TF(nn.Module):
         #   6. pool: mean over the n+1 tokens if self.pool == "mean", else the CLS
         #      token -> (b, dim). Return self.mlp_head(...) -> logits (b, num_classes).
         # ============================================================================
-        raise NotImplementedError("TODO [Ex 3.5a]")
+        
+        # ============================== TODO [Ex 3.5a] ==============================
+
+        # Step 1: Add a temporal CLS token to every stream
+        temporal_cls = self.temporal_token.reshape(1, 1, 1, -1)
+        temporal_cls = temporal_cls.expand(b, n, 1, -1)
+
+        x = torch.cat([temporal_cls, x], dim=2)
+
+        # Add temporal positional embeddings and apply dropout
+        x = x + self.temporal_embedding[:, :, :t + 1, :]
+        x = self.dropout(x)
+
+        # Step 2: Flatten streams into the batch dimension
+        x = rearrange(x, 'b n t d -> (b n) t d')
+
+        # Step 3: Create the temporal padding mask
+        if t_pad is None:
+            mask_t = torch.ones(
+                (b * n, t + 1),
+                dtype=torch.bool,
+                device=x.device
+            )
+        else:
+            valid_lengths = t_pad.to(x.device).long()
+            valid_lengths = valid_lengths.repeat_interleave(n)
+
+            positions = torch.arange(t + 1, device=x.device)
+
+            mask_t = positions.unsqueeze(0) <= valid_lengths.unsqueeze(1)
+
+        # Step 4: Run temporal Transformer and keep CLS outputs
+        x = self.temporal_transformer(
+            x,
+            mask_t[:, None, None, :]
+        )
+
+        x = x[:, 0, :]
+        x = rearrange(x, '(b n) d -> b n d', b=b, n=n)
+
+        # Step 5: Run interaction Transformer
+        interaction_cls = self.interaction_token.expand(b, 1, -1)
+
+        x = torch.cat([interaction_cls, x], dim=1)
+        x = x + self.interaction_embedding[:, :n + 1, :]
+
+        x = self.interaction_transformer(x)
+
+        # Step 6: Pool and classify
+        if self.pool == 'mean':
+            x = x.mean(dim=1)
+        else:
+            x = x[:, 0, :]
+
+        return self.mlp_head(x)
+        #raise NotImplementedError("TODO [Ex 3.5a]")
 
     def predict(self, x, sp, pad=None):
         device = next(self.parameters()).device
@@ -127,8 +182,15 @@ class TemPoseII_TF(nn.Module):
             pad = pad.to(device)
         # ============================== TODO [Ex 3.5b] ==============================
         # Return the predicted class index for every sample, as a CPU tensor (b,).
-        # ============================================================================
-        raise NotImplementedError("TODO [Ex 3.5b]")
+        # ===========================================================================      self.eval()
+        self.eval()
+        with torch.no_grad():
+            logits = self.forward(x, sp, t_pad=pad)
+
+            predicted_classes = torch.argmax(logits, dim=1)
+
+        return predicted_classes.cpu()
+        #raise NotImplementedError("TODO [Ex 3.5b]")
 
 
 # helpers

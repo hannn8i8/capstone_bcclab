@@ -57,7 +57,12 @@ def get_1d_sincos_pos_embed_from_grid(embed_dim, pos):
     #   omega_i = 1 / 10000^(i / (embed_dim/2)),  i = 0 .. embed_dim/2 - 1
     #   emb = [ sin(pos * omega) | cos(pos * omega) ]   (concatenate on axis 1)
     # ============================================================================
-    raise NotImplementedError("TODO [Ex 3.6b]")
+    omega = np.arange(embed_dim // 2, dtype=np.float64)
+    omega /= embed_dim / 2.0
+    omega = 1.0 / 10000 ** omega
+    pos = np.asarray(pos).reshape(-1)
+    out = np.outer(pos, omega)
+    return np.concatenate([np.sin(out), np.cos(out)], axis=1)
 
 
 def main():

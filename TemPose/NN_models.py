@@ -60,7 +60,20 @@ class Attention(nn.Module):
         #   4. softmax (self.attend) + dropout, then weight v
         #   5. merge heads back to (b, n, heads*dim_head) and apply self.to_out
         # ============================================================================
-        raise NotImplementedError("TODO [Ex 3.4a]")
+        qkv = self.to_qkv(x).chunk(3, dim=-1)
+        q, k, v = map(lambda t: rearrange(t, "b n (h d) -> b h n d", h=self.heads), qkv)
+
+        dots = torch.matmul(q, k.transpose(-1, -2)) * self.scale
+
+        if mask is not None:
+            dots = dots.masked_fill(mask == 0, -1e9)
+
+        attn = self.attend(dots)
+        attn = self.dropout(attn)
+
+        out = torch.matmul(attn, v)
+        out = rearrange(out, "b h n d -> b n (h d)")
+        return self.to_out(out)
     
 class Transformer(nn.Module):
     def __init__(self, dim, depth, heads, dim_head, mlp_dim, dropout = 0.):
@@ -77,5 +90,8 @@ class Transformer(nn.Module):
         # apply both sub-layers with RESIDUAL connections (x = f(x) + x),
         # passing `mask` to the attention block. Return x.
         # ============================================================================
-        raise NotImplementedError("TODO [Ex 3.4b]")
+        for attn, ff in self.layers:
+            x = attn(x, mask=mask) + x
+            x = ff(x) + x
+        return x
 
